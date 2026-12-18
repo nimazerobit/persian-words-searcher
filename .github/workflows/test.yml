@@ -1,0 +1,59 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check if database txt files changed
+        id: db_check
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            CHANGED=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" -- 'database/*.txt' || true)
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}" HEAD -- 'database/*.txt' || true)
+          else
+            CHANGED=$(git diff-tree --no-commit-id --name-only -r HEAD -- 'database/*.txt' || true)
+          fi
+
+          if [ -n "$CHANGED" ] || [ ! -f words.db ]; then
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+            echo "Database txt files changed: $CHANGED"
+          else
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
+            echo "No database txt changes detected."
+          fi
+
+      - name: Set up Python
+        if: steps.db_check.outputs.rebuild == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rebuild words.db from database/*.txt
+        if: steps.db_check.outputs.rebuild == 'true'
+        shell: bash
+        run: |
+          cd database
+          python3 convert_to_db.py
+          mv -f words.db ../words.db
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests
+        run: go test -v -race ./...
+
+      - name: Verify build
+        run: go build -o /dev/null .

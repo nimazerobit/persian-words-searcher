@@ -1,6 +1,6 @@
 
 # Persian Words Searcher
-A simple Flask-based web application for searching Persian words stored in an SQLite database.
+A high-performance Go web application for searching Persian words stored in an SQLite database.
 
 <img width="2480" height="1062" alt="web page screenshot" src="https://github.com/user-attachments/assets/54d5596f-21ef-4a8b-826e-ddade08e65a8" />
 
@@ -17,20 +17,27 @@ A simple Flask-based web application for searching Persian words stored in an SQ
 - آمیرزا (Amirza)
 
 ## Requirements
-- Python 3.8+
-- Flask
-
-Install dependencies:
-```bash
-pip install flask
-```
+- Go 1.22+
 
 ## Run the App
-Start the Flask server:
+Start the server:
 ```bash
-python main.py
+go run .
 ```
-By default, the app runs on `http://127.0.0.1:5000/`
+Or build and run the binary:
+```bash
+go build -o persian-words-searcher .
+./persian-words-searcher
+```
+By default, the app runs on `http://127.0.0.1:5000/` (configurable via `ADDR`).
+
+To listen on a Unix domain socket on Linux (e.g. behind Nginx or Caddy):
+```bash
+UNIX_SOCKET=/run/persianwordssearcher/web.sock ./persian-words-searcher
+# or
+ADDR=unix:/run/persianwordssearcher/web.sock ./persian-words-searcher
+```
+Optional `SOCKET_MODE` (octal, default `0666`) controls socket file permissions.
 
 ## API Endpoints
 

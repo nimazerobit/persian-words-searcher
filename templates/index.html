@@ -7,7 +7,7 @@
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap" rel="stylesheet">
-        <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+        <link rel="stylesheet" href="/static/style.css">
     </head>
 <body>
     <main class="page-shell">
@@ -29,9 +29,9 @@
                 <label class="field">
                     <span>دسته‌بندی</span>
                     <select id="categorySelect">
-                        {% for cat in categories %}
-                            <option value="{{ cat }}">{{ cat }}</option>
-                        {% endfor %}
+                        {{range .Categories}}
+                            <option value="{{.}}">{{.}}</option>
+                        {{end}}
                     </select>
                 </label>
             </div>
@@ -48,6 +48,6 @@
     </main>
 
     <a id="helpButton" href="/help">راهنما</a>
-    <script src="{{ url_for('static', filename='script.js') }}"></script>
+    <script src="/static/script.js"></script>
 </body>
 </html>

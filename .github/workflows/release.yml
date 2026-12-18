@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+      rebuild_db:
+        description: "Force rebuild words.db from database/*.txt (auto-detected if unchecked)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check if database txt files are newer than words.db
+        id: db_check
+        shell: bash
+        run: |
+          TXT_TS=$(git log -1 --format=%ct -- 'database/*.txt' || echo 0)
+          DB_TS=$(git log -1 --format=%ct -- 'words.db' || echo 0)
+          if [ "${{ inputs.rebuild_db }}" = "true" ] || [ ! -f words.db ] || [ "${TXT_TS:-0}" -gt "${DB_TS:-0}" ]; then
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+            echo "Rebuilding words.db (forced=${{ inputs.rebuild_db }}, txt_ts=$TXT_TS, db_ts=$DB_TS)."
+          else
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
+            echo "Using existing words.db (txt_ts=$TXT_TS, db_ts=$DB_TS)."
+          fi
+
+      - name: Set up Python
+        if: steps.db_check.outputs.rebuild == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rebuild words.db from database/*.txt
+        if: steps.db_check.outputs.rebuild == 'true'
+        shell: bash
+        run: |
+          cd database
+          python3 convert_to_db.py
+          mv -f words.db ../words.db
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests
+        run: go test -v -race ./...
+
+      - name: Upload words.db artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: words-db
+          path: words.db
+          if-no-files-found: error
+
+  build:
+    needs: prepare-and-test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            ext: ""
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            ext: ""
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            ext: ".exe"
+            archive: zip
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download words.db artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: words-db
+          path: .
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build binary and package release archive
+        shell: bash
+        run: |
+          mkdir -p dist/pkg
+          BIN_NAME="persian-words-searcher${{ matrix.ext }}"
+          GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" CGO_ENABLED=0 \
+            go build -trimpath -ldflags="-s -w" -o "dist/pkg/${BIN_NAME}" .
+          cp words.db dist/pkg/words.db
+
+          ARCHIVE_BASE="persian-words-searcher-${{ inputs.tag }}-${{ matrix.goos }}-${{ matrix.goarch }}"
+          if [ "${{ matrix.archive }}" = "tar.gz" ]; then
+            tar -czf "dist/${ARCHIVE_BASE}.tar.gz" -C dist/pkg "${BIN_NAME}" words.db
+          else
+            (cd dist/pkg && zip -q "../${ARCHIVE_BASE}.zip" "${BIN_NAME}" words.db)
+          fi
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ inputs.tag }}" release-assets/* \
+            --title "${{ inputs.tag }}" \
+            --target "${{ github.sha }}" \
+            --generate-notes
